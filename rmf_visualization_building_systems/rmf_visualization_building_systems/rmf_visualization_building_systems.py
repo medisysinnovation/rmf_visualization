@@ -183,26 +183,46 @@ class BuildingSystemsVisualizer(Node):
         marker.scale.y = lift.depth
         marker.scale.z = 0.1
 
-        if self.lift_states[lift_name].door_state == 2:  # lift door open
-            marker.color.r = 0.50
-            marker.color.g = 0.70
-            marker.color.b = 0.50
-        else:
-            marker.color.r = 0.40
-            marker.color.g = 0.50
-            marker.color.b = 0.65
+        state = self.lift_states[lift_name]
 
-        if self.lift_states[lift_name].current_floor != self.map_name or \
-           self.lift_states[lift_name].motion_state == 1 or \
-           self.lift_states[lift_name].motion_state == 2:
-            # lift moving or not on current floor
-            marker.color.a = 0.2
+        # Set base color
+        if state.door_state == 2:  # door open
+            marker.color.r, marker.color.g, marker.color.b = (0.50, 0.80, 0.50)
+        elif state.motion_state in (1, 2):  # moving
+            marker.color.r, marker.color.g, marker.color.b = (0.30, 0.30, 0.80)
+        else:  # idle/closed
+            marker.color.r, marker.color.g, marker.color.b = (0.80, 0.50, 0.50)
+
+        # Set transparency
+        if state.current_floor != self.map_name \
+                or state.motion_state in (1, 2):
+            marker.color.a = 0.5 if state.motion_state != 0 else 0.2
         else:
             marker.color.a = 0.8
 
         return marker
 
     def create_lift_text_marker(self, lift_name):
+
+        def _convert_to_text(mode):
+            mode_str = None
+            if mode == LiftState.MODE_UNKNOWN:
+                mode_str = "Unknown"
+            elif mode == LiftState.MODE_HUMAN:
+                mode_str = "Human"
+            elif mode == LiftState.MODE_AGV:
+                mode_str = "AGV"
+            elif mode == LiftState.MODE_FIRE:
+                mode_str = "Fire"
+            elif mode == LiftState.MODE_OFFLINE:
+                mode_str = "Offline"
+            elif mode == LiftState.MODE_EMERGENCY:
+                mode_str = "Emergency"
+            else:
+                mode_str = f"?({mode})"
+
+            return mode_str
+
         if lift_name not in self.building_lifts or \
                 lift_name not in self.lift_states:
             return
@@ -212,7 +232,7 @@ class BuildingSystemsVisualizer(Node):
         marker.id = 1
         marker.type = Marker.TEXT_VIEW_FACING
         marker.action = Marker.MODIFY
-        marker.scale.z = 0.3
+        marker.scale.z = 0.35
 
         lift = self.building_lifts[lift_name]
 
@@ -223,127 +243,117 @@ class BuildingSystemsVisualizer(Node):
 
         marker.color.r = 1.0
         marker.color.g = 1.0
-        marker.color.b = 1.0
+        marker.color.b = 0.0
         marker.color.a = 1.0
+
         lift_state = self.lift_states[lift_name]
+
         marker.text = "Lift:" + lift_name
+
+        mode_text = _convert_to_text(lift_state.current_mode)
+        marker.text += "\nMode:" + mode_text
+
         if self.lift_states[lift_name].motion_state != 0 and \
            self.lift_states[lift_name].motion_state != 3:  # lift is moving
-            marker.text += "\n MovingTo:" + lift_state.destination_floor
+            marker.text += "\nTo:" + lift_state.destination_floor
         else:
-            marker.text += "\n CurrentFloor:" + lift_state.current_floor
+            marker.text += "\nOn:" + lift_state.current_floor
+
         if lift_state.door_state == 0:
-            marker.text += "\n DoorState:Closed"
+            marker.text += "\nDoor:Closed"
         elif lift_state.door_state == 1:
-            marker.text += "\n DoorState:Moving"
+            marker.text += "\nDoor:Moving"
         elif lift_state.door_state == 2:
-            marker.text += "\n DoorState:Open"
+            marker.text += "\nDoor:Open"
 
         return marker
 
     def map_cb(self, msg):
-        try:
-            self.get_logger().info(f'Received building map with {len(msg.levels)} levels \
-            and {len(msg.lifts)} lifts')
-            self.building_doors = {}
-            self.building_lifts = {}
-            for lift in msg.lifts:
-                self.building_lifts[lift.name] = lift
+        print(f'Received building map with {len(msg.levels)} levels \
+          and {len(msg.lifts)} lifts')
+        self.building_doors = {}
+        self.building_lifts = {}
+        for lift in msg.lifts:
+            self.building_lifts[lift.name] = lift
 
-            for level in msg.levels:
-                self.building_doors[level.name] = {}
-                self.door_states[level.name] = {}
-                for door in level.doors:
-                    self.get_logger().info(
-                        f'Adding {[door.name]} to level [{level.name}]')
-                    self.building_doors[level.name][door.name] = door
-            self.initialized = True
-        except Exception as ex:
-            pass
+        for level in msg.levels:
+            self.building_doors[level.name] = {}
+            self.door_states[level.name] = {}
+            for door in level.doors:
+                self.building_doors[level.name][door.name] = door
+        self.initialized = True
 
     def door_cb(self, msg):
-        try:
-            if not self.initialized or \
-                    msg.door_name not in self.building_doors[self.map_name]:
-                return
+        if not self.initialized or \
+                msg.door_name not in self.building_doors[self.map_name]:
+            return
 
-            publish_marker = False
-            door_state = self.door_states[self.map_name]
-            if msg.door_name not in door_state:
+        publish_marker = False
+        door_state = self.door_states[self.map_name]
+        if msg.door_name not in door_state:
+            door_state[msg.door_name] = msg
+            publish_marker = True
+        else:
+            if msg.current_mode.value != \
+                    door_state[msg.door_name].current_mode.value:
                 door_state[msg.door_name] = msg
                 publish_marker = True
-            else:
-                if msg.current_mode.value != \
-                        door_state[msg.door_name].current_mode.value:
-                    door_state[msg.door_name] = msg
-                    publish_marker = True
 
-            if publish_marker:
-                marker_array = MarkerArray()
-                marker = self.create_door_marker(msg)
-                text_marker = self.create_door_text_marker(msg)
-                if marker is not None:
-                    marker_array.markers.append(marker)
-                    self.active_markers[msg.door_name] = marker
-                if text_marker is not None:
-                    marker_array.markers.append(text_marker)
-                    self.active_markers[f'{msg.door_name}_text'] = text_marker
-                self.marker_pub.publish(marker_array)
-        except Exception as ex:
-            # self.get_logger().error(
-            #     f'Error in handilng door message from [{msg.door_name}]'
-            #     f'Exception={ex=}')
-            pass
-
-    def lift_cb(self, msg):
-        try:
-            if not self.initialized:
-                return
-            publish_marker = False
-            if msg.lift_name not in self.lift_states:
-                self.lift_states[msg.lift_name] = msg
-                publish_marker = True
-            else:
-                stored_state = self.lift_states[msg.lift_name]
-                if msg.current_floor != stored_state.current_floor or \
-                        msg.motion_state != stored_state.motion_state or \
-                        msg.door_state != stored_state.door_state:
-                    self.lift_states[msg.lift_name] = msg
-                    publish_marker = True
-
-            if publish_marker:
-                marker_array = MarkerArray()
-                marker = self.create_lift_marker(msg.lift_name)
-                text_marker = self.create_lift_text_marker(msg.lift_name)
-                if marker is not None:
-                    marker_array.markers.append(marker)
-                if text_marker is not None:
-                    marker_array.markers.append(text_marker)
-                self.marker_pub.publish(marker_array)
-        except Exception as ex:
-            pass
-
-    def param_cb(self, msg):
-        try:
-            if not self.initialized or \
-                    msg.map_name not in self.building_doors:
-                return
-
-            self.map_name = msg.map_name
+        if publish_marker:
             marker_array = MarkerArray()
-            # deleting previously avtive door markers
-            for name, marker in self.active_markers.items():
-                if marker is not None:
-                    marker.action = Marker.DELETE
-                    marker_array.markers.append(marker)
-            self.active_markers = {}
+            marker = self.create_door_marker(msg)
+            text_marker = self.create_door_text_marker(msg)
+            if marker is not None:
+                marker_array.markers.append(marker)
+                self.active_markers[msg.door_name] = marker
+            if text_marker is not None:
+                marker_array.markers.append(text_marker)
+                self.active_markers[f'{msg.door_name}_text'] = text_marker
             self.marker_pub.publish(marker_array)
 
-            # clearing door states and lift states so that markers can be updated
-            self.door_states[self.map_name] = {}
-            self.lift_states = {}
-        except Exception as ex:
-            pass
+    def lift_cb(self, msg):
+        if not self.initialized:
+            return
+        publish_marker = False
+        if msg.lift_name not in self.lift_states:
+            self.lift_states[msg.lift_name] = msg
+            publish_marker = True
+        else:
+            stored_state = self.lift_states[msg.lift_name]
+            if msg.current_floor != stored_state.current_floor or \
+               msg.motion_state != stored_state.motion_state or \
+               msg.door_state != stored_state.door_state:
+                self.lift_states[msg.lift_name] = msg
+                publish_marker = True
+
+        if publish_marker:
+            marker_array = MarkerArray()
+            marker = self.create_lift_marker(msg.lift_name)
+            text_marker = self.create_lift_text_marker(msg.lift_name)
+            if marker is not None:
+                marker_array.markers.append(marker)
+            if text_marker is not None:
+                marker_array.markers.append(text_marker)
+            self.marker_pub.publish(marker_array)
+
+    def param_cb(self, msg):
+        if not self.initialized or \
+                msg.map_name not in self.building_doors:
+            return
+
+        self.map_name = msg.map_name
+        marker_array = MarkerArray()
+        # deleting previously avtive door markers
+        for name, marker in self.active_markers.items():
+            if marker is not None:
+                marker.action = Marker.DELETE
+                marker_array.markers.append(marker)
+        self.active_markers = {}
+        self.marker_pub.publish(marker_array)
+
+        # clearing door states and lift states so that markers can be updated
+        self.door_states[self.map_name] = {}
+        self.lift_states = {}
 
 
 def main(argv=sys.argv):
