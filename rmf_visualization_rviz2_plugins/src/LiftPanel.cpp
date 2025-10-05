@@ -36,10 +36,14 @@ LiftPanel::LiftPanel(QWidget* parent)
     {
       lift_state_callback(std::move(msg));
     });
+
+  auto transient_qos = rclcpp::SystemDefaultsQoS()
+    .reliable().keep_last(100).transient_local();
+
   _lift_request_pub = _node->create_publisher<LiftRequest>(
-    LiftRequestTopicName, rclcpp::QoS(10));
+    LiftRequestTopicName, transient_qos);
   _adapter_lift_request_pub = _node->create_publisher<LiftRequest>(
-    AdapterLiftRequestTopicName, rclcpp::QoS(10));
+    AdapterLiftRequestTopicName, transient_qos);
 
   create_layout();
   create_connections();
@@ -116,14 +120,24 @@ void LiftPanel::send_lift_request()
 
 void LiftPanel::update_lift_name_selector()
 {
+  std::unique_lock<std::mutex> lift_states_lock(_mutex);
+
   _lift_name_selector->blockSignals(true);
   _lift_name_selector->clear();
 
-  std::unique_lock<std::mutex> lift_states_lock(_mutex);
-  for (auto it : _lift_states)
-  {
-    _lift_name_selector->addItem(QString(it.first.c_str()));
-  }
+  // Collect lift names
+  std::vector<std::string> lift_names;
+  lift_names.reserve(_lift_states.size());
+  for (const auto& kv : _lift_states)
+    lift_names.push_back(kv.first);
+
+  // Sort them alphabetically
+  std::sort(lift_names.begin(), lift_names.end());
+
+
+  // Re-populate combobox
+  for (const auto& name : lift_names)
+    _lift_name_selector->addItem(QString::fromStdString(name));
 
   _lift_name_selector->blockSignals(false);
 }
@@ -360,6 +374,7 @@ void LiftPanel::lift_state_callback(LiftState::UniquePtr msg)
       "New lift [" + incoming_lift_name  + "] found, refreshing...";
     RCLCPP_INFO(_node->get_logger(), debug_str.c_str());
     _debug_label->setText(QString::fromStdString(debug_str));
+
     Q_EMIT configChanged();
   }
   else
@@ -415,7 +430,11 @@ std::string LiftPanel::lift_door_state_string(uint8_t state) const
     case LiftState::DOOR_OPEN:
       return std::string("Open");
     default:
-      return std::string("Undefined");
+    {
+      std::ostringstream oss;
+      oss << "Undefined  (" << static_cast<int>(state) << ")";
+      return oss.str();
+    }
   }
 }
 
@@ -434,7 +453,11 @@ std::string LiftPanel::lift_motion_state_string(uint8_t state) const
     case LiftState::MOTION_UNKNOWN:
       return std::string("Unknown");
     default:
-      return std::string("Undefined");
+    {
+      std::ostringstream oss;
+      oss << "Undefined  (" << static_cast<int>(state) << ")";
+      return oss.str();
+    }
   }
 }
 
@@ -457,7 +480,11 @@ std::string LiftPanel::lift_mode_string(uint8_t mode) const
     case LiftState::MODE_EMERGENCY:
       return std::string("Emergency");
     default:
-      return std::string("Undefined");
+    {
+      std::ostringstream oss;
+      oss << "Undefined  (" << static_cast<int>(mode) << ")";
+      return oss.str();
+    }
   }
 }
 

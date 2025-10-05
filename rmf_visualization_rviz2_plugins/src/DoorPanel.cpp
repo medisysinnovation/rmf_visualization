@@ -108,13 +108,29 @@ void DoorPanel::send_door_request()
 
 void DoorPanel::update_door_name_selector()
 {
+  std::unique_lock<std::mutex> door_states_lock(_mutex);
+
   _door_name_selector->blockSignals(true);
   _door_name_selector->clear();
 
-  std::unique_lock<std::mutex> door_states_lock(_mutex);
-  for (auto it : _door_states)
+// Collect door names
+  std::vector<std::string> door_names;
+  door_names.reserve(_door_states.size());
+  for (const auto& kv : _door_states)
+    door_names.push_back(kv.first);
+
+
+  // Sort alphabetically
+  std::sort(door_names.begin(), door_names.end());
+
+  // Re-populate combobox
+  for (const auto& name : door_names)
   {
-    _door_name_selector->addItem(QString(it.first.c_str()));
+    //skip lift gz plugin doors
+    if (name.rfind("CabinDoor_", 0) == 0 || name.rfind("ShaftDoor_", 0) == 0)
+      continue;// skip these doors
+
+    _door_name_selector->addItem(QString::fromStdString(name));
   }
 
   _door_name_selector->blockSignals(false);
@@ -320,6 +336,7 @@ void DoorPanel::door_state_callback(DoorState::UniquePtr msg)
       "New door [" + incoming_door_name  + "] found, refreshing...";
     RCLCPP_INFO(_node->get_logger(), debug_str.c_str());
     _debug_label->setText(QString::fromStdString(debug_str));
+
     Q_EMIT configChanged();
   }
   else
@@ -353,7 +370,11 @@ std::string DoorPanel::door_state_mode_string(uint8_t mode) const
     case DoorMode::MODE_OPEN:
       return std::string("Open");
     default:
-      return std::string("Undefined");
+    {
+      std::ostringstream oss;
+      oss << "Undefined  (" << static_cast<int>(mode) << ")";
+      return oss.str();
+    }
   }
 }
 

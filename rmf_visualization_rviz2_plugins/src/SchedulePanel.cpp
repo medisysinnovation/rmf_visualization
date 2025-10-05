@@ -50,12 +50,12 @@ SchedulePanel::SchedulePanel(QWidget* parent)
   QHBoxLayout* layout1 = new QHBoxLayout;
   layout1->addWidget(new QLabel("Output Topic:"));
   _topic_editor = new QLineEdit;
-  _topic_editor->setFixedWidth(150);
+  _topic_editor->setFixedWidth(250);
   layout1->addWidget(_topic_editor);
 
   layout1->addWidget(new QLabel("Map Name:"));
   _map_name_editor = new QLineEdit;
-  _map_name_editor->setFixedWidth(50);
+  _map_name_editor->setFixedWidth(100);
   layout1->addWidget(_map_name_editor);
   layout1->addStretch();
 

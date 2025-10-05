@@ -413,6 +413,7 @@ std::shared_ptr<TrajectoryServer> TrajectoryServer::make(
   using websocketpp::lib::placeholders::_1;
   using websocketpp::lib::placeholders::_2;
   using websocketpp::lib::bind;
+
   server_ptr->_pimpl->server->clear_access_channels(
     websocketpp::log::alevel::all);
   server_ptr->_pimpl->server->clear_error_channels(
@@ -439,6 +440,7 @@ std::shared_ptr<TrajectoryServer> TrajectoryServer::make(
 
     RCLCPP_INFO(schedule_data_node->get_logger(),
       "[TrajectoryServer] Started listnening at port %d", port);
+
   }
   catch (std::exception& e)
   {
